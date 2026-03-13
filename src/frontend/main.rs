@@ -2,6 +2,7 @@
 extern crate log;
 extern crate env_logger;
 
+use arc_swap::ArcSwap;
 use clap::Parser;
 mod http_server;
 use http_server::HttpServer;
@@ -118,12 +119,12 @@ lazy_static::lazy_static! {
         )).to_string().replace("${domain}", &domain);
         str
     };
-    static ref ASN_HANDLE: ASNs = {
+    static ref ASN_HANDLE: ArcSwap<ASNs> = {
         let args = ARGS.clone();
         let asn_file_path = &args.asn_file_path;
         let ip_db_dir = &args.ip_db_dir;
         let asn = ASNs::new(&asn_file_path, &ip_db_dir).unwrap();
-        asn
+        ArcSwap::from_pointee(asn)
     };
 
     static ref ARGS: Arc<Cli> = {
@@ -147,6 +148,35 @@ async fn main() {
 
     let _ = ASN_HANDLE;
     warn!("asn initialized");
+
+    // Periodic database reload task (every 6 hours)
+    spawn(async {
+        use tokio::time::{interval, Duration};
+        const RELOAD_INTERVAL_SECS: u64 = 6 * 3600; // 6 hours
+        let mut tick = interval(Duration::from_secs(RELOAD_INTERVAL_SECS));
+        tick.tick().await; // skip the first immediate tick
+        loop {
+            tick.tick().await;
+            warn!("reloading ASN and ip2region databases...");
+            let args = ARGS.clone();
+            let asn_file_path = args.asn_file_path.clone();
+            let ip_db_dir = args.ip_db_dir.clone();
+            match tokio::task::spawn_blocking(move || {
+                ASNs::new(&asn_file_path, &ip_db_dir)
+            }).await {
+                Ok(Ok(new_asns)) => {
+                    ASN_HANDLE.store(Arc::new(new_asns));
+                    warn!("ASN and ip2region databases reloaded successfully");
+                }
+                Ok(Err(e)) => {
+                    error!("failed to reload databases: {}", e);
+                }
+                Err(e) => {
+                    error!("database reload task panicked: {}", e);
+                }
+            }
+        }
+    });
 
     let handles = vec![
         spawn(async {
@@ -550,7 +580,7 @@ fn ip_dns_check_handler_main(addr: SocketAddr, req: Request<()>) -> Response<Vec
             },
         );
         let response_str = if is_json_request {
-            if let Some(asn) = ASN_HANDLE.lookup_by_ip(addr.ip()) {
+            if let Some(asn) = ASN_HANDLE.load().lookup_by_ip(addr.ip()) {
                 format!(
                         "{{\"ip\": \"{}\",\"number\": \"{}\", \"country\": \"{}\", \"description\": \"{}\"}}",
                         addr.ip().to_string(),
@@ -607,7 +637,7 @@ fn ip_dns_check_handler_main(addr: SocketAddr, req: Request<()>) -> Response<Vec
             http::header::CONTENT_TYPE,
             HeaderValue::from_static("application/json"),
         );
-        let response_str = if let Some(asn) = ASN_HANDLE.lookup_by_ip(addr.ip()) {
+        let response_str = if let Some(asn) = ASN_HANDLE.load().lookup_by_ip(addr.ip()) {
             format!(
                     "{{\"ip\": \"{}\",\"number\": \"{}\", \"country\": \"{}\", \"description\": \"{}\"}}",
                     addr.ip().to_string(),
@@ -672,7 +702,7 @@ fn ip_dns_check_handler_main(addr: SocketAddr, req: Request<()>) -> Response<Vec
     dns_response += "[";
     for value in &values {
         let ip: IpAddr = value.remote_address.parse().unwrap();
-        if let Some(asn) = ASN_HANDLE.lookup_by_ip(ip) {
+        if let Some(asn) = ASN_HANDLE.load().lookup_by_ip(ip) {
             dns_response += format!("{{\"resolver_ip\": \"{}\", \"asn\": {{\"number\": \"{}\", \"country\": \"{}\", \"description\": \"{}\"}}, \"edns_enabled\": {}, \"is_tcp_request\": {}, \"edns_subnet\": \"{}/{}\"}},",
                                         value.remote_address,
                                         asn.number,

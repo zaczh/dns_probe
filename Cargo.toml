@@ -29,6 +29,8 @@ flate2 = "1"
 bytes = "1.6.1"
 clap = { version = "4.5.15", features = ["derive"] }
 parking_lot = "0.12.5"
+socket2 = "0.5"
+arc-swap = "1"
 
 [[bin]]
 name = "dns_probe_resolver"
