@@ -166,6 +166,14 @@ async fn main() {
             }).await {
                 Ok(Ok(new_asns)) => {
                     ASN_HANDLE.store(Arc::new(new_asns));
+                    // Force glibc to return freed memory to OS.
+                    // Without this, old database memory stays in malloc arenas
+                    // causing RSS to grow ~128MB per reload cycle.
+                    #[cfg(target_os = "linux")]
+                    {
+                        extern "C" { fn malloc_trim(pad: usize) -> i32; }
+                        unsafe { malloc_trim(0); }
+                    }
                     warn!("ASN and ip2region databases reloaded successfully");
                 }
                 Ok(Err(e)) => {
