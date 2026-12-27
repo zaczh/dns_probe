@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.1.12 (12/27/2026)
+
+### Added
+
+- Reload the IP databases every 6 hours, so that updated files take effect without a restart.
+- TCP keepalive to detect dead connections.
+- Close connections which do not finish the TLS handshake within 10 seconds.
+
 ## v0.1.11 (12/27/2026)
 
 ### Added
