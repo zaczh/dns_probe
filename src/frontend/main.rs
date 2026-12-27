@@ -21,6 +21,7 @@ use http::{HeaderValue, Method, Request, Response, StatusCode, Version};
 use tokio::spawn;
 
 use parking_lot::Mutex;
+use serde_json::json;
 use std::collections::{HashMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -145,7 +146,8 @@ async fn main() {
 
     let _ = ARGS;
 
-    let _ = ASN_HANDLE;
+    // Load the databases now, so that a bad ASN file fails the startup instead of the first request
+    lazy_static::initialize(&ASN_HANDLE);
     warn!("asn initialized");
 
     let handles = vec![
@@ -552,11 +554,11 @@ fn ip_dns_check_handler_main(addr: SocketAddr, req: Request<()>) -> Response<Vec
         let response_str = if is_json_request {
             if let Some(asn) = ASN_HANDLE.lookup_by_ip(addr.ip()) {
                 format!(
-                        "{{\"ip\": \"{}\",\"number\": \"{}\", \"country\": \"{}\", \"description\": \"{}\"}}",
+                        "{{\"ip\": \"{}\",\"number\": \"{}\", \"country\": \"{}\", \"description\": {}}}",
                         addr.ip().to_string(),
                         asn.number,
                         asn.country,
-                        asn.description
+                        json!(asn.description)
                     )
             } else {
                 format!("{{\"ip\": \"{}\"}}", addr.ip().to_string())
@@ -609,11 +611,11 @@ fn ip_dns_check_handler_main(addr: SocketAddr, req: Request<()>) -> Response<Vec
         );
         let response_str = if let Some(asn) = ASN_HANDLE.lookup_by_ip(addr.ip()) {
             format!(
-                    "{{\"ip\": \"{}\",\"number\": \"{}\", \"country\": \"{}\", \"description\": \"{}\"}}",
+                    "{{\"ip\": \"{}\",\"number\": \"{}\", \"country\": \"{}\", \"description\": {}}}",
                     addr.ip().to_string(),
                     asn.number,
                     asn.country,
-                    asn.description
+                    json!(asn.description)
                 )
         } else {
             format!("{{\"ip\": \"{}\"}}", addr.ip().to_string())
@@ -673,11 +675,11 @@ fn ip_dns_check_handler_main(addr: SocketAddr, req: Request<()>) -> Response<Vec
     for value in &values {
         let ip: IpAddr = value.remote_address.parse().unwrap();
         if let Some(asn) = ASN_HANDLE.lookup_by_ip(ip) {
-            dns_response += format!("{{\"resolver_ip\": \"{}\", \"asn\": {{\"number\": \"{}\", \"country\": \"{}\", \"description\": \"{}\"}}, \"edns_enabled\": {}, \"is_tcp_request\": {}, \"edns_subnet\": \"{}/{}\"}},",
+            dns_response += format!("{{\"resolver_ip\": \"{}\", \"asn\": {{\"number\": \"{}\", \"country\": \"{}\", \"description\": {}}}, \"edns_enabled\": {}, \"is_tcp_request\": {}, \"edns_subnet\": \"{}/{}\"}},",
                                         value.remote_address,
                                         asn.number,
                                         asn.country,
-                                        asn.description,
+                                        json!(asn.description),
                                         value.edns_subnet_enabled,
                                         value.is_tcp_request,
                                         value.edns_subnet,
