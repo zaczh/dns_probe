@@ -8,6 +8,7 @@ use hyper_util::rt::{TokioExecutor, TokioIo};
 use hyper_util::server::conn::auto::Builder;
 use pki_types::{CertificateDer, PrivateKeyDer};
 use quinn_proto::crypto::rustls::QuicServerConfig;
+use socket2::SockRef;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::vec::Vec;
@@ -17,6 +18,13 @@ use tokio::signal;
 use tokio::task::JoinHandle;
 use tokio::time::Duration;
 use tokio_rustls::TlsAcceptor;
+
+/// TCP keepalive interval: detect dead connections within ~75s
+/// (30s idle + 3 probes × 15s = 75s total)
+const TCP_KEEPALIVE_IDLE_SECS: u64 = 30;
+const TCP_KEEPALIVE_INTERVAL_SECS: u64 = 15;
+/// Maximum time allowed for TLS handshake before aborting
+const TLS_HANDSHAKE_TIMEOUT_SECS: u64 = 10;
 const CARGO_PKG_VERSION: &str = env!("CARGO_PKG_VERSION");
 const CARGO_PKG_NAME: &str = env!("CARGO_PKG_NAME");
 
@@ -85,13 +93,31 @@ impl HttpServer {
 
                         let (tcp_stream, remote_addr) = accept.unwrap();
                         if let Err(e) = tcp_stream.set_nodelay(true) { warn!("failed to set nodelay: {e}"); }
+
+                        // Set TCP keepalive to detect dead connections
+                        let sock_ref = SockRef::from(&tcp_stream);
+                        let keepalive = socket2::TcpKeepalive::new()
+                            .with_time(Duration::from_secs(TCP_KEEPALIVE_IDLE_SECS))
+                            .with_interval(Duration::from_secs(TCP_KEEPALIVE_INTERVAL_SECS));
+                        if let Err(e) = sock_ref.set_tcp_keepalive(&keepalive) {
+                            warn!("failed to set tcp keepalive: {e}");
+                        }
+
                         let tls_acceptor = tls_acceptor.clone();
 
                         tokio::spawn(async move {
-                            let tls_stream = match tls_acceptor.accept(tcp_stream).await {
-                                Ok(tls_stream) => tls_stream,
-                                Err(err) => {
+                            // TLS handshake with timeout to prevent slowloris attacks
+                            let tls_stream = match tokio::time::timeout(
+                                Duration::from_secs(TLS_HANDSHAKE_TIMEOUT_SECS),
+                                tls_acceptor.accept(tcp_stream),
+                            ).await {
+                                Ok(Ok(tls_stream)) => tls_stream,
+                                Ok(Err(err)) => {
                                     trace!("failed to perform tls handshake: {err:#}");
+                                    return;
+                                }
+                                Err(_) => {
+                                    warn!("tls handshake timed out for {remote_addr}");
                                     return;
                                 }
                             };
