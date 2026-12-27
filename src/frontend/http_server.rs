@@ -241,7 +241,17 @@ impl HttpServer {
 
             // handle incoming connections and requests
 
-            while let Some(new_conn) = endpoint.accept().await {
+            let shutdown = shutdown_signal();
+            tokio::pin!(shutdown);
+
+            while let Some(new_conn) = tokio::select! {
+                biased;
+                _ = &mut shutdown => {
+                    info!("shutdown signal received; exiting http3 accept loop");
+                    None
+                }
+                new_conn = endpoint.accept() => new_conn,
+            } {
                 trace!("New connection being attempted");
 
                 tokio::spawn(async move {
@@ -334,6 +344,8 @@ impl HttpServer {
             }
 
             // shut down gracefully
+            // close the open connections with H3_NO_ERROR, otherwise clients could keep us waiting
+            endpoint.close(quinn::VarInt::from_u32(0x100), b"server shutdown");
             // wait for connections to be closed before exiting
             endpoint.wait_idle().await;
         }));
@@ -344,7 +356,7 @@ impl HttpServer {
     }
 }
 
-async fn shutdown_signal() {
+pub async fn shutdown_signal() {
     let ctrl_c = async {
         signal::ctrl_c().await.expect("install Ctrl+C handler");
     };

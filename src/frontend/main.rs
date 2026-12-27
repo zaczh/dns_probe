@@ -4,7 +4,7 @@ extern crate env_logger;
 
 use clap::Parser;
 mod http_server;
-use http_server::HttpServer;
+use http_server::{shutdown_signal, HttpServer};
 mod asns;
 use asns::ASNs;
 use std::fs::File;
@@ -294,12 +294,20 @@ async fn dns_notify_handler_main() {
         .await
         .expect("couldn't bind to address");
 
+    let shutdown = shutdown_signal();
+    tokio::pin!(shutdown);
+
     loop {
         let mut external_client_buf = [0; dns_probe_lib::PROBE_PAYLOAD_LEN];
-        let (nbytes, remote_src) = server_socket
-            .recv_from(&mut external_client_buf)
-            .await
-            .expect("couldn't bind to address");
+        let received = tokio::select! {
+            biased;
+            _ = &mut shutdown => {
+                info!("shutdown signal received; exiting dns notify loop");
+                break;
+            }
+            received = server_socket.recv_from(&mut external_client_buf) => received,
+        };
+        let (nbytes, remote_src) = received.expect("couldn't bind to address");
 
         if nbytes < dns_probe_lib::PROBE_PAYLOAD_LEN {
             error!("bad payload data");
