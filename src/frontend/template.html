@@ -76,6 +76,35 @@
                 padding-bottom: 0.5em;
             }
 
+            button.copy {
+                /* Extend into the right padding of main to stay on the line of a long IPv6 address */
+                margin: -6px -20px -6px -4px;
+                padding: 6px;
+                border: 0;
+                background: none;
+                color: inherit;
+                line-height: 0;
+                vertical-align: middle;
+                cursor: pointer;
+                opacity: 0.6;
+            }
+
+            button.copy:hover,
+            button.copy:focus-visible,
+            button.copy.copied {
+                opacity: 1;
+            }
+
+            button.copy svg {
+                width: 16px;
+                height: 16px;
+                fill: none;
+                stroke: currentColor;
+                stroke-width: 2;
+                stroke-linecap: round;
+                stroke-linejoin: round;
+            }
+
             @media (prefers-color-scheme: light) {
                 body {
                     color: #000;
@@ -111,6 +140,45 @@
             <script type="text/javascript">
                 "use strict";
                 (function () {
+                    var copy_icon =
+                        '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H3V5a2 2 0 0 1 2-2h10v2"/></svg>';
+                    var copied_icon =
+                        '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l5 5L20 6"/></svg>';
+
+                    // Add a button which copies the IP address shown in the link
+                    function add_copy_button(link, ip) {
+                        var button = document.createElement("button");
+                        var timer = null;
+                        function show(icon, label, copied) {
+                            button.innerHTML = icon;
+                            button.title = label;
+                            button.setAttribute("aria-label", label);
+                            button.classList.toggle("copied", copied);
+                        }
+                        function reset() {
+                            show(copy_icon, "Copy " + ip, false);
+                        }
+                        // Select the address so that it can be copied manually
+                        function select_ip() {
+                            window.getSelection().selectAllChildren(link);
+                        }
+                        button.type = "button";
+                        button.className = "copy";
+                        reset();
+                        button.addEventListener("click", function () {
+                            if (!navigator.clipboard) {
+                                select_ip();
+                                return;
+                            }
+                            navigator.clipboard.writeText(ip).then(function () {
+                                show(copied_icon, "Copied", true);
+                                clearTimeout(timer);
+                                timer = setTimeout(reset, 1500);
+                            }, select_ip);
+                        });
+                        link.insertAdjacentElement("afterend", button);
+                    }
+
                     function get_ip_info(req, tag_id) {
                         req.addEventListener("load", function (r) {
                             if (req.status == 200) {
@@ -141,6 +209,10 @@
                                 document.getElementById(
                                     tag_id,
                                 ).nextSibling.textContent = info_parts.join(", ");
+                                add_copy_button(
+                                    document.getElementById(tag_id),
+                                    ipv4_addr,
+                                );
                             } else {
                                 document.getElementById(tag_id).innerHTML =
                                     "None";
@@ -229,6 +301,10 @@
                                         new_dns_node.children[4].textContent =
                                             "TCP Request";
                                     }
+                                    add_copy_button(
+                                        new_dns_node.children[1],
+                                        ip,
+                                    );
                                     dns_node.parentNode.insertBefore(
                                         new_dns_node,
                                         latency_element,
