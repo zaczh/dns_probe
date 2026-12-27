@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.1.11 (12/27/2026)
+
+### Added
+
+- Copy buttons for IP addresses.
+
+### Changed
+
+- Show the location and ISP of IP addresses from the ip2region database. `dns_probe_frontend` now requires `--ip-db-dir`, a directory containing `ipv4_source.txt` and `ipv6_source.txt`.
+- Load the IP databases at startup, so that a bad ASN file fails the startup instead of the first request.
+- Drop HTTP/1.0 support.
+
+### Fixed
+
+- Deadlock when IPv4 and IPv6 probe requests are handled at the same time.
+- Invalid JSON responses when an ISP name contains quotes or backslashes.
+- Exit on SIGTERM and Ctrl+C.
+
 ## v0.1.8 (7/13/2025)
 
 ### Fixed

@@ -296,7 +296,7 @@ dependencies = [
 
 [[package]]
 name = "dns_probe"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "byteorder",
  "bytes",
